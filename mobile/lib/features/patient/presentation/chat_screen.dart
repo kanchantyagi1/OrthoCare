@@ -181,7 +181,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             _RaiseWithDoctorBar(
               recommended: chatState.doctorRecommended,
               busy: chatState.raising,
-              compact: keyboardOpen,
+              // The feedback prompt already explains it; keep the conversation roomy.
+              compact: keyboardOpen || feedbackTargetId != null,
               onRaise: chatState.canRaise ? _raiseWithDoctor : null,
             )
           else if (chatState.fullyRaised && !keyboardOpen)
@@ -421,39 +422,44 @@ class _RaiseWithDoctorBar extends StatelessWidget {
     const label = Text('Raise with doctor', textAlign: TextAlign.center);
     const minSize = Size.fromHeight(46);
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (!recommended && !compact)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Text(
-                'Still have a concern? A doctor from the clinic can call you.',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-              ),
-            ),
-          recommended
-              ? FilledButton.icon(
-                  onPressed: onRaise,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppTheme.high,
-                    foregroundColor: Colors.white,
-                    minimumSize: minSize,
-                  ),
-                  icon: icon,
-                  label: label,
-                )
-              : OutlinedButton.icon(
-                  onPressed: onRaise,
-                  style: OutlinedButton.styleFrom(minimumSize: minSize),
-                  icon: icon,
-                  label: label,
+    // Clamped like the app bar: with the largest system font, an unclamped bar
+    // would squeeze the conversation above it.
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.3,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!recommended && !compact)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  'Still have a concern? A doctor from the clinic can call you.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
                 ),
-        ],
+              ),
+            recommended
+                ? FilledButton.icon(
+                    onPressed: onRaise,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppTheme.high,
+                      foregroundColor: Colors.white,
+                      minimumSize: minSize,
+                    ),
+                    icon: icon,
+                    label: label,
+                  )
+                : OutlinedButton.icon(
+                    onPressed: onRaise,
+                    style: OutlinedButton.styleFrom(minimumSize: minSize),
+                    icon: icon,
+                    label: label,
+                  ),
+          ],
+        ),
       ),
     );
   }

@@ -219,7 +219,7 @@ class _AdEditorScreenState extends ConsumerState<AdEditorScreen> {
   Future<void> _pickImage() async {
     final file = await FilePicker.pickFile(type: FileType.custom, allowedExtensions: ['jpg', 'jpeg', 'png', 'webp']);
     if (file?.path == null) return;
-    if ((file!.size) > 2 * 1024 * 1024) {
+    if (await File(file!.path!).length() > 2 * 1024 * 1024) {
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('Image must be 2 MB or smaller.')));
