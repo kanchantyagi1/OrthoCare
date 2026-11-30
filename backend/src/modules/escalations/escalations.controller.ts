@@ -27,21 +27,22 @@ export class EscalationsController {
   ) {}
 
   /**
-   * PUBLIC - patient asks to be called by a doctor. The patient is derived from the
-   * session id; nothing patient-identifying in the body is trusted.
+   * PUBLIC - the patient's "Raise with doctor" button. The patient is derived from
+   * the session id; nothing patient-identifying in the body is trusted, and the
+   * priority comes from the stored assistant message, not the request.
    */
   @UseGuards(PatientThrottlerGuard)
   @Throttle({ default: { limit: 6, ttl: 3600000 } })
   @Post()
   async create(@Body() dto: CreateEscalationDto) {
     const patientId = await this.escalations.resolvePatientIdFromSession(dto.sessionId);
-    return this.escalations.create({
+    return this.escalations.raiseFromChat({
       patientId,
       chatSessionId: dto.sessionId,
       chatMessageId: dto.chatMessageId,
       question: dto.question,
       aiResponse: dto.aiResponse,
-      reason: dto.reason || 'Patient requested human assistance',
+      reason: dto.reason,
     });
   }
 

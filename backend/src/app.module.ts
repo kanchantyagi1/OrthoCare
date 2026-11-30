@@ -21,6 +21,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { RetentionModule } from './modules/retention/retention.module';
+import { AdsModule } from './modules/ads/ads.module';
 import { HealthController } from './health.controller';
 
 @Module({
@@ -58,6 +59,7 @@ import { HealthController } from './health.controller';
     DashboardModule,
     AuditModule,
     RetentionModule,
+    AdsModule,
   ],
   controllers: [HealthController],
 })

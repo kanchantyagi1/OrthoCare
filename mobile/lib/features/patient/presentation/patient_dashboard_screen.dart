@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../widgets/ad_banner.dart';
 import '../../../widgets/brand.dart';
 import '../../../widgets/dashboard.dart';
 import '../patient_session_controller.dart';
@@ -44,6 +45,8 @@ class PatientDashboardScreen extends ConsumerWidget {
       body: ListView(
         padding: EdgeInsets.fromLTRB(20, 8, 20, 24 + MediaQuery.paddingOf(context).bottom),
         children: [
+          // Admin-managed ads lead the screen; takes no space when there are none.
+          const AdBanner(padding: EdgeInsets.only(bottom: 20)),
           Text('Hi $name 👋', style: theme.textTheme.headlineSmall),
           const SizedBox(height: 4),
           Text('Expert Care. Faster Recovery.',

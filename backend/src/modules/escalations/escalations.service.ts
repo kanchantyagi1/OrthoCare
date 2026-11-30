@@ -20,6 +20,12 @@ import { EscalationSource, EscalationView, toEscalationView } from './escalation
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const PRIORITY_RANK: Record<EscalationPriority, number> = {
+  [EscalationPriority.NORMAL]: 0,
+  [EscalationPriority.HIGH]: 1,
+  [EscalationPriority.URGENT]: 2,
+};
+
 @Injectable()
 export class EscalationsService {
   private readonly logger = new Logger(EscalationsService.name);
@@ -80,6 +86,62 @@ export class EscalationsService {
 
     await this.assignToAvailableDoctor(escalation.id);
     return this.findOne(escalation.id);
+  }
+
+  /**
+   * The patient tapped "Raise with doctor" at the end of a chat. Escalations are
+   * only ever patient-initiated, so this is the main way one is created.
+   *
+   * - Priority and the AI's reason come from the server-stored assistant message
+   *   (when it belongs to this session), never from the client, so a red-flag reply
+   *   raises an urgent case without the app being trusted to say so.
+   * - One open case per conversation: raising again while the first is still open
+   *   (e.g. a double tap, or a second concern later in the same chat) adds to that
+   *   case and raises its priority if needed, instead of filing a duplicate.
+   */
+  async raiseFromChat(params: {
+    patientId: string;
+    chatSessionId: string;
+    chatMessageId?: string;
+    question: string;
+    aiResponse?: string;
+    reason?: string;
+  }) {
+    const message =
+      params.chatMessageId && UUID_PATTERN.test(params.chatMessageId)
+        ? await this.messageRepo?.findOne({ where: { id: params.chatMessageId } })
+        : null;
+    const ownMessage = message && message.sessionId === params.chatSessionId ? message : null;
+    const priority = ownMessage?.priority || EscalationPriority.NORMAL;
+
+    const open = (await this.repo.find({ where: { chatSessionId: params.chatSessionId } })).find(
+      (e) => e.status !== EscalationStatus.RESOLVED,
+    );
+    if (open) {
+      let changed = false;
+      if (PRIORITY_RANK[priority] > PRIORITY_RANK[open.priority]) {
+        open.priority = priority;
+        changed = true;
+      }
+      if (params.question && !open.question.includes(params.question)) {
+        open.question = `${open.question}\n\n${params.question}`;
+        changed = true;
+      }
+      if (changed) await this.repo.save(open);
+      return this.findOne(open.id);
+    }
+
+    return this.create({
+      patientId: params.patientId,
+      chatSessionId: params.chatSessionId,
+      chatMessageId: ownMessage?.id,
+      question: params.question,
+      aiResponse: params.aiResponse,
+      reason: ownMessage?.needsHuman && ownMessage.reason
+        ? `patient_raised | ${ownMessage.reason}`
+        : params.reason || 'Patient raised the concern with a doctor',
+      priority,
+    });
   }
 
   /** Section 28: assigns to the current active doctor, or leaves WAITING_FOR_DOCTOR + notifies admins. */

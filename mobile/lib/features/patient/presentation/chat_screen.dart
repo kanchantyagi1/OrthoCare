@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../models/chat_message.dart';
+import '../../../widgets/ad_banner.dart';
 import '../../../widgets/brand.dart';
 import '../../../widgets/loading_overlay.dart';
 import '../patient_controller.dart';
@@ -57,12 +59,21 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     await ref.read(chatControllerProvider.notifier).sendMessage(message);
   }
 
-  Future<void> _requestDoctor(ChatMessage message) async {
+  /// "Raise with doctor" - nothing reaches a doctor until the patient confirms.
+  Future<void> _raiseWithDoctor({ChatMessage? notHelpful}) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => const _RaiseConfirmDialog(),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final controller = ref.read(chatControllerProvider.notifier);
+    if (notHelpful != null) controller.setHelpful(notHelpful.id, false);
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final id = await ref.read(chatControllerProvider.notifier).requestDoctor(message);
+      await controller.raiseWithDoctor(reason: notHelpful != null ? 'patient_not_satisfied' : 'patient_raised');
       messenger.showSnackBar(
-        SnackBar(content: Text(id != null ? 'A doctor has been notified.' : 'Request sent.')),
+        const SnackBar(content: Text('Raised with the clinic team. A doctor will call you back.')),
       );
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text('Could not reach the clinic team. $e')));
@@ -83,6 +94,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
     final feedbackTargetId = feedbackTargetMessageId(chatState.messages);
     final showEmpty = chatState.messages.isEmpty && !chatState.sending;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final raisedUpTo = chatState.raisedUpTo ?? 0;
 
     return Scaffold(
       appBar: AppBar(
@@ -121,6 +134,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       // rises above the keyboard rather than being covered by it.
       body: Column(
         children: [
+          // Admin-managed ads, as a slim strip. Hidden while typing, when the
+          // conversation needs every pixel above the keyboard.
+          if (!keyboardOpen) const AdBanner(compact: true, padding: EdgeInsets.fromLTRB(12, 8, 12, 0)),
           Expanded(
             child: showEmpty
                 ? _EmptyChatPrompt(onExampleTap: _send)
@@ -145,9 +161,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                             ? _PatientBubble(message: message)
                             : _AssistantMessage(
                                 message: message,
-                                showFeedback: message.id == feedbackTargetId,
+                                raised: index < raisedUpTo,
+                                showFeedback: message.id == feedbackTargetId && !chatState.fullyRaised,
                                 onHelpful: () => ref.read(chatControllerProvider.notifier).setHelpful(message.id, true),
-                                onTalkToDoctor: () => _requestDoctor(message),
+                                onTalkToDoctor: () => _raiseWithDoctor(notHelpful: message),
                               ),
                       );
                     },
@@ -158,6 +175,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: InlineErrorBanner(message: chatState.error!),
             ),
+          // At the end of the chat: the patient decides whether a doctor sees it.
+          // Stays put (disabled) while a reply is loading, so it doesn't jump.
+          if (chatState.showRaise)
+            _RaiseWithDoctorBar(
+              recommended: chatState.doctorRecommended,
+              busy: chatState.raising,
+              compact: keyboardOpen,
+              onRaise: chatState.canRaise ? _raiseWithDoctor : null,
+            )
+          else if (chatState.fullyRaised && !keyboardOpen)
+            _RaisedBar(onViewStatus: () => context.push('/patient/escalations')),
           _Composer(
             controller: _inputController,
             sending: chatState.sending,
@@ -205,12 +233,16 @@ class _PatientBubble extends StatelessWidget {
 class _AssistantMessage extends StatelessWidget {
   const _AssistantMessage({
     required this.message,
+    required this.raised,
     required this.showFeedback,
     required this.onHelpful,
     required this.onTalkToDoctor,
   });
 
   final ChatMessage message;
+
+  /// Covered by a "Raise with doctor" request the patient already sent.
+  final bool raised;
   final bool showFeedback;
   final VoidCallback onHelpful;
   final VoidCallback onTalkToDoctor;
@@ -218,7 +250,10 @@ class _AssistantMessage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final escalated = message.needsHumanFollowUp || message.helpful == false;
+    // Raising is the patient's choice now, so a needs-human reply only
+    // recommends it until they do.
+    final shared = raised && (message.needsHumanFollowUp || message.helpful == false);
+    final recommend = !raised && message.needsHumanFollowUp;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -251,9 +286,12 @@ class _AssistantMessage extends StatelessWidget {
                   child: _FormattedText(text: message.text),
                 ),
               ),
-              if (escalated) ...[
+              if (shared) ...[
                 const SizedBox(height: 6),
                 const _EscalatedNote(),
+              ] else if (recommend) ...[
+                const SizedBox(height: 6),
+                const _RecommendNote(),
               ],
               if (showFeedback) ...[
                 const SizedBox(height: 10),
@@ -328,6 +366,150 @@ class _EscalatedNote extends StatelessWidget {
             style: Theme.of(context).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
           ),
         ),
+      ],
+    );
+  }
+}
+
+class _RecommendNote extends StatelessWidget {
+  const _RecommendNote();
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Icon(Icons.info_outline, size: 16, color: AppTheme.high),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            'A doctor should review this. Tap "Raise with doctor" below.',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.high, fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The "Raise with doctor" action, pinned above the composer at the end of the
+/// chat. Emphasised when the latest reply recommends a doctor's review.
+class _RaiseWithDoctorBar extends StatelessWidget {
+  const _RaiseWithDoctorBar({
+    required this.recommended,
+    required this.busy,
+    required this.compact,
+    required this.onRaise,
+  });
+
+  final bool recommended;
+  final bool busy;
+
+  /// Keyboard open: drop the caption to leave room for the conversation.
+  final bool compact;
+
+  /// Null while a reply or a request is in flight.
+  final VoidCallback? onRaise;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final icon = busy
+        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+        : const Icon(Icons.support_agent_outlined, size: 20);
+    const label = Text('Raise with doctor', textAlign: TextAlign.center);
+    const minSize = Size.fromHeight(46);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!recommended && !compact)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                'Still have a concern? A doctor from the clinic can call you.',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+              ),
+            ),
+          recommended
+              ? FilledButton.icon(
+                  onPressed: onRaise,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppTheme.high,
+                    foregroundColor: Colors.white,
+                    minimumSize: minSize,
+                  ),
+                  icon: icon,
+                  label: label,
+                )
+              : OutlinedButton.icon(
+                  onPressed: onRaise,
+                  style: OutlinedButton.styleFrom(minimumSize: minSize),
+                  icon: icon,
+                  label: label,
+                ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Shown once everything in the chat has been raised with a doctor.
+class _RaisedBar extends StatelessWidget {
+  const _RaisedBar({required this.onViewStatus});
+
+  final VoidCallback onViewStatus;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+      padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+      decoration: BoxDecoration(
+        color: AppTheme.success.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.check_circle_outline, size: 20, color: AppTheme.success),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Raised with the clinic team. A doctor will call you back.',
+              style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+            ),
+          ),
+          TextButton(onPressed: onViewStatus, child: const Text('Status')),
+        ],
+      ),
+    );
+  }
+}
+
+class _RaiseConfirmDialog extends StatelessWidget {
+  const _RaiseConfirmDialog();
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      icon: const Icon(Icons.support_agent_outlined),
+      title: const Text('Raise with doctor?'),
+      content: const SingleChildScrollView(
+        child: Text(
+          'A doctor from Prime Ortho will review this conversation and call you back '
+          'on your phone number.\n\nIn a life-threatening emergency, go to the nearest ER '
+          'or Shanti Mukand Hospital Casualty.',
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Raise')),
       ],
     );
   }

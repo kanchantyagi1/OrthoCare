@@ -36,7 +36,7 @@ function mockConfig() {
 }
 
 describe('ChatService', () => {
-  it('auto-creates an escalation when the AI determines needs_human=true (insufficient context)', async () => {
+  it('flags needs_human on the reply but leaves raising it to the patient (no auto-escalation)', async () => {
     const sessionRepo = {
       findOne: jest.fn(async () => ({ id: 'session-1', patientId: 'patient-1' })),
       save: jest.fn(async (s: any) => s),
@@ -55,7 +55,7 @@ describe('ChatService', () => {
       })),
     };
     const redFlags = { matchPriority: jest.fn(async () => null) };
-    const escalations = { create: jest.fn(async (_input: any) => ({})) };
+    const escalations = { create: jest.fn(async (_input: any) => ({})), raiseFromChat: jest.fn(async (_input: any) => ({})) };
     const patients = { findOne: jest.fn(async () => ({ id: 'patient-1', surgeryType: 'Knee Replacement' })) };
     const audit = { record: jest.fn() };
 
@@ -71,11 +71,11 @@ describe('ChatService', () => {
       mockConfig(),
     );
 
-    await service.sendMessage('patient-1', 'session-1', 'Can I double my painkiller dose?');
+    const { assistantMessage } = await service.sendMessage('patient-1', 'session-1', 'Can I double my painkiller dose?');
 
-    expect(escalations.create).toHaveBeenCalled();
-    const call = escalations.create.mock.calls[0][0];
-    expect(call.patientId).toBe('patient-1');
+    expect(assistantMessage.needsHuman).toBe(true);
+    expect(escalations.create).not.toHaveBeenCalled();
+    expect(escalations.raiseFromChat).not.toHaveBeenCalled();
   });
 
   it('escalates when the patient marks a confidently-answered message as not helpful', async () => {
@@ -98,7 +98,7 @@ describe('ChatService', () => {
       createdAt: new Date(),
     });
 
-    const escalations = { create: jest.fn(async (_input: any) => ({})) };
+    const escalations = { create: jest.fn(async (_input: any) => ({})), raiseFromChat: jest.fn(async (_input: any) => ({})) };
     const service = new ChatService(
       sessionRepo as any,
       messageRepo as any,
@@ -113,12 +113,13 @@ describe('ChatService', () => {
 
     await service.submitFeedback('patient-1', 'msg-1', false);
 
-    expect(escalations.create).toHaveBeenCalled();
-    const call = escalations.create.mock.calls[0][0];
+    expect(escalations.raiseFromChat).toHaveBeenCalled();
+    const call = escalations.raiseFromChat.mock.calls[0][0];
     expect(call.reason).toMatch(/not helpful/i);
+    expect(call.chatSessionId).toBe('session-1');
   });
 
-  it('does not create a second escalation when the AI already triggered one (needsHuman already true)', async () => {
+  it('a "not helpful" on a needs-human reply raises it too (dedupe is per session, in raiseFromChat)', async () => {
     const sessionRepo = { findOne: jest.fn(async () => ({ id: 'session-1' })) };
     const messageRepo = fakeMessageRepo();
     messageRepo.rows.push({
@@ -130,7 +131,7 @@ describe('ChatService', () => {
       createdAt: new Date(),
     });
 
-    const escalations = { create: jest.fn(async () => ({})) };
+    const escalations = { create: jest.fn(async () => ({})), raiseFromChat: jest.fn(async (_input: any) => ({})) };
     const service = new ChatService(
       sessionRepo as any,
       messageRepo as any,
@@ -145,6 +146,7 @@ describe('ChatService', () => {
 
     await service.submitFeedback('patient-1', 'msg-1', false);
     expect(escalations.create).not.toHaveBeenCalled();
+    expect(escalations.raiseFromChat).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -158,7 +160,7 @@ describe('ChatService greetings', () => {
     const knowledge = { retrieveRelevantChunks: jest.fn(async () => []) };
     const ai = { embed: jest.fn(async () => [0.1]), answerQuestion: jest.fn(async () => aiAnswer) };
     const redFlags = { matchPriority: jest.fn(async () => null) };
-    const escalations = { create: jest.fn(async (_input: any) => ({})) };
+    const escalations = { create: jest.fn(async (_input: any) => ({})), raiseFromChat: jest.fn(async (_input: any) => ({})) };
     const patients = { findOne: jest.fn(async () => ({ id: 'patient-1' })) };
     const audit = { record: jest.fn() };
     const service = new ChatService(
@@ -197,7 +199,7 @@ describe('ChatService greetings', () => {
     expect(escalations.create).not.toHaveBeenCalled();
   });
 
-  it('sends a greeting with a medical question through the normal pipeline, escalation included', async () => {
+  it('sends a greeting with a medical question through the normal pipeline', async () => {
     const { service, knowledge, ai, redFlags, escalations } = buildService({
       answer: 'cannot answer',
       confidence: AiConfidence.INSUFFICIENT_CONTEXT,
@@ -215,7 +217,8 @@ describe('ChatService greetings', () => {
     expect(redFlags.matchPriority).toHaveBeenCalledWith(text);
     expect(ai.answerQuestion).toHaveBeenCalledWith(expect.objectContaining({ question: text }));
     expect(assistantMessage.message).toBe(SAFE_ESCALATION_MESSAGE);
-    expect(escalations.create).toHaveBeenCalledWith(expect.objectContaining({ question: text }));
+    expect(assistantMessage.needsHuman).toBe(true);
+    expect(escalations.create).not.toHaveBeenCalled();
   });
 
   it('answers a supported greeting-plus-question from the model, not with the canned greeting', async () => {
@@ -245,7 +248,7 @@ describe('ChatService conversational triage', () => {
     const knowledge = { retrieveRelevantChunks: jest.fn(async () => []) };
     const ai = { embed: jest.fn(async (_text: string) => [0.1]), answerQuestion: jest.fn(async (_p: any) => aiAnswer) };
     const redFlags = { matchPriority: jest.fn(async () => redFlag) };
-    const escalations = { create: jest.fn(async (_input: any) => ({})) };
+    const escalations = { create: jest.fn(async (_input: any) => ({})), raiseFromChat: jest.fn(async (_input: any) => ({})) };
     const patients = { findOne: jest.fn(async () => ({ id: 'patient-1', surgeryType: 'Knee Replacement' })) };
     const service = new ChatService(
       sessionRepo as any,
@@ -303,7 +306,7 @@ describe('ChatService conversational triage', () => {
     ]);
   });
 
-  it('escalates a Yellow flag with high priority', async () => {
+  it('flags a Yellow flag as needing a human with high priority, without auto-escalating', async () => {
     const { service, escalations } = buildService({
       answer: 'Please take a clear photo of both of your legs side-by-side.',
       confidence: AiConfidence.SUPPORTED,
@@ -317,19 +320,22 @@ describe('ChatService conversational triage', () => {
     const { assistantMessage } = await service.sendMessage('patient-1', 'session-1', 'Yes my calf is red and warm');
 
     expect(assistantMessage.reason).toBe('dvt_yellow_flag');
-    expect(escalations.create).toHaveBeenCalledWith(expect.objectContaining({ priority: EscalationPriority.HIGH }));
+    expect(assistantMessage.needsHuman).toBe(true);
+    expect(assistantMessage.priority).toBe(EscalationPriority.HIGH);
+    expect(escalations.create).not.toHaveBeenCalled();
   });
 
-  it('still lets a clinic red-flag rule escalate a follow-up question', async () => {
+  it('still lets a clinic red-flag rule raise a follow-up question to urgent', async () => {
     const { service, escalations } = buildService(followUp, EscalationPriority.URGENT);
 
     const { assistantMessage } = await service.sendMessage('patient-1', 'session-1', 'chest pain since morning');
 
     expect(assistantMessage.needsHuman).toBe(true);
-    expect(escalations.create).toHaveBeenCalledWith(expect.objectContaining({ priority: EscalationPriority.URGENT }));
+    expect(assistantMessage.priority).toBe(EscalationPriority.URGENT);
+    expect(escalations.create).not.toHaveBeenCalled();
   });
 
-  it('always escalates an unsupported answer, since the patient is told the team will follow up', async () => {
+  it('always flags an unsupported answer as needing a human, so the app recommends raising it', async () => {
     const { service, escalations } = buildService({
       answer: 'some guess',
       confidence: AiConfidence.INSUFFICIENT_CONTEXT,
@@ -342,6 +348,7 @@ describe('ChatService conversational triage', () => {
     const { assistantMessage } = await service.sendMessage('patient-1', 'session-1', 'Can I fly next week?');
 
     expect(assistantMessage.message).toBe(SAFE_ESCALATION_MESSAGE);
-    expect(escalations.create).toHaveBeenCalled();
+    expect(assistantMessage.needsHuman).toBe(true);
+    expect(escalations.create).not.toHaveBeenCalled();
   });
 });

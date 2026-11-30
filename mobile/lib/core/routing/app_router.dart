@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/admin/presentation/admin_dashboard_screen.dart';
+import '../../features/admin/presentation/ads_management_screen.dart';
 import '../../features/admin/presentation/admin_escalations_screen.dart';
 import '../../features/admin/presentation/attendance_screen.dart';
 import '../../features/admin/presentation/knowledge_base_screen.dart';
@@ -139,6 +140,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => AdminEscalationsScreen(filter: state.extra as EscalationDashboardFilter?),
       ),
       GoRoute(path: '/admin/knowledge', builder: (context, state) => const KnowledgeBaseScreen()),
+      GoRoute(path: '/admin/ads', builder: (context, state) => const AdsManagementScreen()),
     ],
   );
 });

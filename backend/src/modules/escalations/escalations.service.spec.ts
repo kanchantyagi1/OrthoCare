@@ -258,3 +258,90 @@ describe('EscalationsService', () => {
     });
   });
 });
+
+describe('EscalationsService.raiseFromChat (patient "Raise with doctor")', () => {
+  const SESSION = '11111111-1111-4111-8111-111111111111';
+  const OTHER_SESSION = '22222222-2222-4222-8222-222222222222';
+  const MSG = '33333333-3333-4333-8333-333333333333';
+
+  function build(messages: any[] = [], existing: any[] = []) {
+    const escalationRepo = fakeEscalationRepo(existing);
+    const messageRepo = {
+      findOne: jest.fn(async ({ where }: any) => messages.find((m) => m.id === where.id) || null),
+    };
+    const service = new EscalationsService(
+      escalationRepo as any,
+      fakeNotesRepo as any,
+      { getCurrentAvailableDoctor: jest.fn(async () => null) } as any,
+      { notifyAdminsNoDoctorAvailable: jest.fn(async () => {}), notifyEscalationAssigned: jest.fn() } as any,
+      { findByRole: jest.fn(async () => []), findById: jest.fn() } as any,
+      {} as any,
+      { findOne: jest.fn(async () => ({ id: 'patient-1' })) } as any,
+      fakeAudit as any,
+      messageRepo as any,
+    );
+    return { service, escalationRepo };
+  }
+
+  it('takes priority and reason from the stored assistant message of this session', async () => {
+    const { service } = build([
+      { id: MSG, sessionId: SESSION, priority: EscalationPriority.URGENT, needsHuman: true, reason: 'red_flag' },
+    ]);
+
+    const result = await service.raiseFromChat({
+      patientId: 'patient-1',
+      chatSessionId: SESSION,
+      chatMessageId: MSG,
+      question: 'Chest pain',
+    });
+
+    expect(result.priority).toBe(EscalationPriority.URGENT);
+    expect(result.reason).toContain('red_flag');
+    expect(result.chatMessageId).toBe(MSG);
+  });
+
+  it("ignores a message id from another conversation (priority can't be borrowed)", async () => {
+    const { service } = build([{ id: MSG, sessionId: OTHER_SESSION, priority: EscalationPriority.URGENT }]);
+
+    const result = await service.raiseFromChat({
+      patientId: 'patient-1',
+      chatSessionId: SESSION,
+      chatMessageId: MSG,
+      question: 'Can I walk?',
+    });
+
+    expect(result.priority).toBe(EscalationPriority.NORMAL);
+    expect(result.chatMessageId).toBeUndefined();
+  });
+
+  it('raising twice in one conversation reuses the open case and bumps its priority', async () => {
+    const { service, escalationRepo } = build([
+      { id: MSG, sessionId: SESSION, priority: EscalationPriority.HIGH, needsHuman: true },
+    ]);
+
+    const first = await service.raiseFromChat({ patientId: 'patient-1', chatSessionId: SESSION, question: 'Knee pain' });
+    const second = await service.raiseFromChat({
+      patientId: 'patient-1',
+      chatSessionId: SESSION,
+      chatMessageId: MSG,
+      question: 'Calf is red and warm',
+    });
+
+    expect(second.id).toBe(first.id);
+    expect(escalationRepo.rows).toHaveLength(1);
+    expect(second.priority).toBe(EscalationPriority.HIGH);
+    expect(second.question).toContain('Knee pain');
+    expect(second.question).toContain('Calf is red and warm');
+  });
+
+  it('opens a new case once the earlier one in the conversation is resolved', async () => {
+    const { service, escalationRepo } = build([], [
+      { id: 'old', chatSessionId: SESSION, status: EscalationStatus.RESOLVED, priority: EscalationPriority.NORMAL, question: 'old' },
+    ]);
+
+    const result = await service.raiseFromChat({ patientId: 'patient-1', chatSessionId: SESSION, question: 'New issue' });
+
+    expect(result.id).not.toBe('old');
+    expect(escalationRepo.rows).toHaveLength(2);
+  });
+});

@@ -76,6 +76,25 @@ class ApiClient {
     });
   }
 
+  /// multipart/form-data with an optional file - e.g. an ad, whose image is
+  /// optional on create and on update. [method] is 'POST' or 'PUT'.
+  Future<Map<String, dynamic>> sendForm(
+    String method,
+    String path, {
+    required Map<String, dynamic> fields,
+    String? filePath,
+    String? fileName,
+    String fileField = 'file',
+  }) {
+    return _request(() async {
+      final formData = FormData.fromMap({
+        ...fields,
+        if (filePath != null) fileField: await MultipartFile.fromFile(filePath, filename: fileName),
+      });
+      return _dio.request(path, data: formData, options: Options(method: method));
+    });
+  }
+
   Future<Map<String, dynamic>> _request(
     Future<Response<dynamic>> Function() call,
   ) async {

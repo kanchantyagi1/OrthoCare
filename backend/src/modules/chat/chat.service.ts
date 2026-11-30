@@ -192,8 +192,8 @@ export class ChatService {
 
     const supported = aiAnswer.confidence === AiConfidence.SUPPORTED;
     let finalPriority = aiAnswer.priority;
-    // An unsupported answer is replaced below with a message promising the clinic
-    // team will follow up, so it must always produce an escalation to honour that.
+    // An unsupported answer is replaced below with a message suggesting the patient
+    // raise it with a doctor, so it is always flagged as needing a human.
     let needsHuman = aiAnswer.needsHuman || !supported;
     // The app hides "Was this helpful? / talk to a doctor" under a question back to
     // the patient - tapping it there only created needless escalations.
@@ -238,18 +238,11 @@ export class ChatService {
       priority: finalPriority,
     });
 
-    if (needsHuman) {
-      await this.escalations.create({
-        patientId,
-        chatSessionId: sessionId,
-        chatMessageId: assistantMessage.id,
-        question: messageText,
-        aiResponse: assistantMessage.message,
-        reason: reason || 'AI determined human assistance is needed',
-        priority: finalPriority,
-      });
-    }
-
+    // No escalation is created here, even when needsHuman is true: the patient
+    // decides whether to raise the concern with a doctor, using the "Raise with
+    // doctor" button at the end of the chat (POST /escalations). needsHuman and
+    // priority stay on the message so the app can recommend raising it, and the
+    // escalation picks up that priority when the patient does.
     return { patientMessage, assistantMessage, duplicate: false };
   }
 
@@ -271,7 +264,11 @@ export class ChatService {
     return this.submitFeedback(patientId, messageId, helpful);
   }
 
-  /** "Was this helpful?" - a "No" always creates/confirms a human escalation, even if the AI was confident. */
+  /**
+   * "Was this helpful?" - a "No" always creates/confirms a human escalation, even if
+   * the AI was confident. Not used by the current app, which raises concerns via
+   * POST /escalations; a "No" is an explicit patient request, so it still escalates.
+   */
   async submitFeedback(patientId: string, messageId: string, helpful: boolean) {
     const message = await this.messageRepo.findOne({ where: { id: messageId } });
     if (!message) throw new NotFoundException('Message not found');
@@ -279,20 +276,20 @@ export class ChatService {
     message.helpful = helpful;
     await this.messageRepo.save(message);
 
-    if (!helpful && !message.needsHuman) {
-      const session = await this.sessionRepo.findOne({ where: { id: message.sessionId } });
+    // raiseFromChat keeps one open case per conversation, so this never duplicates
+    // a concern the patient already raised with "Raise with doctor".
+    if (!helpful) {
       const patientMsg = await this.messageRepo.findOne({
         where: { sessionId: message.sessionId, role: 'patient' },
         order: { createdAt: 'DESC' },
       });
-      await this.escalations.create({
+      await this.escalations.raiseFromChat({
         patientId,
-        chatSessionId: session?.id,
+        chatSessionId: message.sessionId,
         chatMessageId: message.id,
         question: patientMsg?.message || '(unknown question)',
         aiResponse: message.message,
         reason: 'Patient marked the AI answer as not helpful',
-        priority: message.priority || EscalationPriority.NORMAL,
       });
     }
 

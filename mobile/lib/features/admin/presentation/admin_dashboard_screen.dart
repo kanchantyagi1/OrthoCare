@@ -213,6 +213,7 @@ class _AdminDrawer extends StatelessWidget {
             item(Icons.fingerprint, 'Attendance', '/admin/attendance'),
             item(Icons.support_agent_outlined, 'Escalations', '/admin/escalations'),
             item(Icons.menu_book_outlined, 'Knowledge Base', '/admin/knowledge'),
+            item(Icons.campaign_outlined, 'Ads', '/admin/ads'),
             const Divider(height: 24),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),

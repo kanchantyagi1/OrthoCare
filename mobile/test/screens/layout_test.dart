@@ -9,6 +9,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:orthocare_ai/features/admin/admin_controller.dart';
 import 'package:orthocare_ai/features/admin/presentation/admin_dashboard_screen.dart';
+import 'package:orthocare_ai/features/admin/presentation/ads_management_screen.dart';
+import 'package:orthocare_ai/features/ads/ads_controller.dart';
 import 'package:orthocare_ai/features/auth/auth_controller.dart';
 import 'package:orthocare_ai/features/auth/presentation/login_screen.dart';
 import 'package:orthocare_ai/features/auth/presentation/splash_screen.dart';
@@ -23,6 +25,7 @@ import 'package:orthocare_ai/features/patient/presentation/chat_screen.dart';
 import 'package:orthocare_ai/features/patient/presentation/escalation_status_screen.dart';
 import 'package:orthocare_ai/features/patient/presentation/patient_dashboard_screen.dart';
 import 'package:orthocare_ai/features/patient/presentation/patient_start_screen.dart';
+import 'package:orthocare_ai/models/ad.dart';
 import 'package:orthocare_ai/models/chat_message.dart';
 import 'package:orthocare_ai/models/dashboard_stats.dart';
 import 'package:orthocare_ai/models/escalation.dart';
@@ -281,7 +284,8 @@ void main() {
       expect(find.text('No, talk to a doctor'), findsOneWidget);
     });
 
-    testWidgets('an escalated reply shows it was shared, not the feedback prompt', (tester) async {
+    testWidgets('a needs-human reply recommends raising it, but nothing is shared until the patient does',
+        (tester) async {
       await pumpScreen(tester, const ChatScreen(), overrides: [
         _chat([
           _p('p1', 'Hi'),
@@ -291,7 +295,55 @@ void main() {
         ]),
       ]);
       expect(find.text('Was this helpful?'), findsNothing);
+      expect(find.text('Shared with the clinic team'), findsNothing);
+      expect(find.textContaining('A doctor should review this'), findsOneWidget);
+      // Emphasised (filled) when recommended.
+      expect(find.ancestor(of: find.text('Raise with doctor'), matching: find.byType(FilledButton)), findsOneWidget);
+    });
+
+    testWidgets('no "Raise with doctor" before the assistant has replied', (tester) async {
+      await pumpScreen(tester, const ChatScreen(), overrides: [
+        _chat([_p('p1', 'Can I shower?')], sending: true),
+      ], settle: false);
+      expect(find.text('Raise with doctor'), findsNothing);
+    });
+
+    testWidgets('"Raise with doctor" is at the end of the chat after the first reply', (tester) async {
+      await pumpScreen(tester, const ChatScreen(), overrides: [
+        _chat([_p('p1', 'Can I shower?'), _a('a1', 'Keep the dressing dry.')]),
+      ]);
+      final button = find.ancestor(of: find.text('Raise with doctor'), matching: find.byType(OutlinedButton));
+      expect(button, findsOneWidget);
+      // Below the message list, above the composer.
+      expect(tester.getRect(button).top, greaterThanOrEqualTo(tester.getRect(find.byType(ListView)).bottom - 0.01));
+      expect(tester.getRect(button).bottom, lessThanOrEqualTo(tester.getRect(find.byType(TextField)).top + 0.01));
+    });
+
+    testWidgets('raising asks for confirmation, then shows it was raised', (tester) async {
+      await pumpScreen(tester, const ChatScreen(), overrides: [
+        _chat([
+          _p('p1', 'I have chest pain'),
+          _a('a1', 'Please go to the nearest Emergency Room immediately.', needsHuman: true),
+        ]),
+      ]);
+
+      await tester.tap(find.text('Raise with doctor'));
+      await tester.pumpAndSettle();
+      expect(find.text('Raise with doctor?'), findsOneWidget);
+
+      // Cancel sends nothing.
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('Raise with doctor'), findsOneWidget);
+
+      await tester.tap(find.text('Raise with doctor'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Raise'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Raise with doctor'), findsNothing);
       expect(find.text('Shared with the clinic team'), findsOneWidget);
+      expect(find.text('Status'), findsOneWidget);
     });
 
     testWidgets('tapping "Yes, thanks" dismisses the prompt', (tester) async {
@@ -301,6 +353,58 @@ void main() {
       await tester.tap(find.text('Yes, thanks'));
       await tester.pumpAndSettle();
       expect(find.text('Was this helpful?'), findsNothing);
+    });
+  });
+
+  group('ads', () {
+    const ads = [
+      Ad(id: 'ad1', title: 'Calcium + Vitamin D3 - 20% off this month', body: 'Ask at the Prime Ortho pharmacy counter.'),
+      Ad(id: 'ad2', title: 'Knee brace', linkUrl: 'https://example.com/brace'),
+    ];
+
+    for (final device in TestDevice.all) {
+      testWidgets('patient dashboard shows the ads at the top (${device.name})', (tester) async {
+        await pumpScreen(tester, const PatientDashboardScreen(), device: device, overrides: [
+          patientSessionProvider.overrideWith((ref) => FixedPatientSessionController(
+                ref,
+                const PatientSession(status: PatientSessionStatus.active, sessionId: 's1', name: 'Anita'),
+              )),
+          activeAdsProvider.overrideWith((ref) async => ads),
+        ], settle: false);
+        await tester.pump(const Duration(milliseconds: 500));
+        final ad = find.text(ads.first.title);
+        expect(ad, findsOneWidget);
+        expect(tester.getRect(ad).top, lessThan(tester.getRect(find.textContaining('Hi Anita')).top));
+        expect(find.text('Ad'), findsWidgets);
+      });
+
+      testWidgets('admin ads list (${device.name})', (tester) async {
+        await pumpScreen(tester, const AdsManagementScreen(), device: device, overrides: [
+          _signedIn(UserRole.admin, 'Admin'),
+          adminAdsProvider.overrideWith((ref) async => [
+                ads.first,
+                const Ad(id: 'ad3', title: 'Paused offer', isActive: false),
+              ]),
+        ]);
+        expect(find.text('Live'), findsOneWidget);
+        expect(find.text('Paused'), findsOneWidget);
+        expect(find.text('New ad'), findsOneWidget);
+      });
+
+      testWidgets('ad editor form (${device.name})', (tester) async {
+        await pumpScreen(tester, AdEditorScreen(ad: ads.first), device: device, overrides: [
+          _signedIn(UserRole.admin, 'Admin'),
+        ]);
+        expect(find.text('Edit ad'), findsOneWidget);
+        expect(find.text(ads.first.title), findsOneWidget);
+      });
+    }
+
+    testWidgets('the chat has no ad strip while there are no ads', (tester) async {
+      await pumpScreen(tester, const ChatScreen(), overrides: [
+        _chat([_p('p1', 'q'), _a('a1', 'a')]),
+      ]);
+      expect(find.text('Ad'), findsNothing);
     });
   });
 }
