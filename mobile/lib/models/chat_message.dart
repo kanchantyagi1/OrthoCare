@@ -71,31 +71,15 @@ class ChatMessage {
 /// The assistant message, if any, that should offer "Was this helpful? /
 /// No, talk to a doctor" right now.
 ///
-/// Showing it under every reply cluttered the chat, so it is conversation-aware:
-/// - Never before the conversation's SECOND assistant response. Responses are
-///   counted from the conversation itself: only assistant messages count, so
-///   patient messages, the typing indicator, errors and retries (none of which
-///   are assistant messages) never move the count, and each reply is one
-///   message (replies arrive whole - there is no streaming).
-/// - Only on the latest message of the conversation, and only while it is the
-///   latest: once the patient sends another message, the prompt moves on.
-/// - Only on a real answer - not a greeting or a question back to the patient.
-/// - Always on a latest reply that needs a doctor (red/yellow flag, or a question
-///   the assistant could not answer), even the first one: nothing reaches a
-///   doctor until the patient asks, and "No, talk to a doctor" is how they ask.
+/// - On every reply from the assistant - but only on the latest message of the
+///   conversation, and only while it is the latest: once the patient sends
+///   another message, the prompt moves to the next reply, so earlier messages
+///   never keep one.
 /// - Not once it has been answered.
 String? feedbackTargetMessageId(List<ChatMessage> messages) {
   if (messages.isEmpty) return null;
-  final last = messages.last;
-  if (last.sender == MessageSender.assistant && last.needsHumanFollowUp && last.helpful == null) {
-    return last.id;
-  }
-  final assistantResponses = messages.where((m) => m.sender == MessageSender.assistant).length;
-  if (assistantResponses < 2) return null;
-
   final latest = messages.last;
-  if (latest.sender != MessageSender.assistant) return null;
-  if (!latest.isFinalAnswer || latest.helpful != null) return null;
+  if (latest.sender != MessageSender.assistant || latest.helpful != null) return null;
   return latest.id;
 }
 

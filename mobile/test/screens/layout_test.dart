@@ -263,15 +263,15 @@ void main() {
   }
 
   group('chat feedback eligibility, on screen', () {
-    testWidgets('after the first response: no feedback', (tester) async {
+    testWidgets('after the first response: feedback on it', (tester) async {
       await pumpScreen(tester, const ChatScreen(), overrides: [
         _chat([_p('p1', 'Can I shower?'), _a('a1', 'Keep the dressing dry.')]),
       ]);
-      expect(find.text('Was this helpful?'), findsNothing);
-      expect(find.text('No, talk to a doctor'), findsNothing);
+      expect(find.text('Was this helpful?'), findsOneWidget);
+      expect(find.text('No, talk to a doctor'), findsOneWidget);
     });
 
-    testWidgets('after the second response: feedback on that response', (tester) async {
+    testWidgets('after the second response: feedback only on that one, not the earlier reply', (tester) async {
       await pumpScreen(tester, const ChatScreen(), overrides: [
         _chat([
           _p('p1', 'Can I shower?'),
