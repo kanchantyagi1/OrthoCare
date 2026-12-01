@@ -2,7 +2,7 @@ name: orthocare_ai
 description: "Prime Ortho — Expert Care. Faster Recovery."
 publish_to: "none"
 # versionName+versionCode. The build number must go up on every Play Console upload.
-version: 1.0.0+2
+version: 1.0.1+3
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
