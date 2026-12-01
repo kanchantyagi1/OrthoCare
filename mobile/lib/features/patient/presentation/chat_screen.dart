@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../models/chat_message.dart';
@@ -175,18 +174,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: InlineErrorBanner(message: chatState.error!),
             ),
-          // At the end of the chat: the patient decides whether a doctor sees it.
-          // Stays put (disabled) while a reply is loading, so it doesn't jump.
-          if (chatState.showRaise)
-            _RaiseWithDoctorBar(
-              recommended: chatState.doctorRecommended,
-              busy: chatState.raising,
-              // The feedback prompt already explains it; keep the conversation roomy.
-              compact: keyboardOpen || feedbackTargetId != null,
-              onRaise: chatState.canRaise ? _raiseWithDoctor : null,
-            )
-          else if (chatState.fullyRaised && !keyboardOpen)
-            _RaisedBar(onViewStatus: () => context.push('/patient/escalations')),
           _Composer(
             controller: _inputController,
             sending: chatState.sending,
@@ -384,116 +371,11 @@ class _RecommendNote extends StatelessWidget {
         const SizedBox(width: 6),
         Flexible(
           child: Text(
-            'A doctor should review this. Tap "Raise with doctor" below.',
+            'A doctor should review this. Tap "No, talk to a doctor" below.',
             style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppTheme.high, fontWeight: FontWeight.w600),
           ),
         ),
       ],
-    );
-  }
-}
-
-/// The "Raise with doctor" action, pinned above the composer at the end of the
-/// chat. Emphasised when the latest reply recommends a doctor's review.
-class _RaiseWithDoctorBar extends StatelessWidget {
-  const _RaiseWithDoctorBar({
-    required this.recommended,
-    required this.busy,
-    required this.compact,
-    required this.onRaise,
-  });
-
-  final bool recommended;
-  final bool busy;
-
-  /// Keyboard open: drop the caption to leave room for the conversation.
-  final bool compact;
-
-  /// Null while a reply or a request is in flight.
-  final VoidCallback? onRaise;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final icon = busy
-        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-        : const Icon(Icons.support_agent_outlined, size: 20);
-    const label = Text('Raise with doctor', textAlign: TextAlign.center);
-    const minSize = Size.fromHeight(46);
-
-    // Clamped like the app bar: with the largest system font, an unclamped bar
-    // would squeeze the conversation above it.
-    return MediaQuery.withClampedTextScaling(
-      maxScaleFactor: 1.3,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (!recommended && !compact)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Text(
-                  'Still have a concern? A doctor from the clinic can call you.',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                ),
-              ),
-            recommended
-                ? FilledButton.icon(
-                    onPressed: onRaise,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppTheme.high,
-                      foregroundColor: Colors.white,
-                      minimumSize: minSize,
-                    ),
-                    icon: icon,
-                    label: label,
-                  )
-                : OutlinedButton.icon(
-                    onPressed: onRaise,
-                    style: OutlinedButton.styleFrom(minimumSize: minSize),
-                    icon: icon,
-                    label: label,
-                  ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Shown once everything in the chat has been raised with a doctor.
-class _RaisedBar extends StatelessWidget {
-  const _RaisedBar({required this.onViewStatus});
-
-  final VoidCallback onViewStatus;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 6, 12, 8),
-      padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
-      decoration: BoxDecoration(
-        color: AppTheme.success.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(AppTheme.radiusMd),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.check_circle_outline, size: 20, color: AppTheme.success),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'Raised with the clinic team. A doctor will call you back.',
-              style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
-            ),
-          ),
-          TextButton(onPressed: onViewStatus, child: const Text('Status')),
-        ],
-      ),
     );
   }
 }
@@ -505,7 +387,7 @@ class _RaiseConfirmDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     return AlertDialog(
       icon: const Icon(Icons.support_agent_outlined),
-      title: const Text('Raise with doctor?'),
+      title: const Text('Talk to a doctor?'),
       content: const SingleChildScrollView(
         child: Text(
           'A doctor from Prime Ortho will review this conversation and call you back '
@@ -515,7 +397,7 @@ class _RaiseConfirmDialog extends StatelessWidget {
       ),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Raise')),
+        FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Send to doctor')),
       ],
     );
   }

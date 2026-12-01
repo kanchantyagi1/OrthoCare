@@ -24,7 +24,7 @@ describe('AiProviderService (mock mode - medical safety)', () => {
 
     expect(result.confidence).toBe(AiConfidence.INSUFFICIENT_CONTEXT);
     expect(result.needsHuman).toBe(true);
-    expect(result.answer).toMatch(/Raise with doctor/);
+    expect(result.answer).toMatch(/No, talk to a doctor/);
   });
 
   it('drops model-supplied citations that are not ids of the chunks it was given', () => {

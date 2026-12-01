@@ -284,42 +284,34 @@ void main() {
       expect(find.text('No, talk to a doctor'), findsOneWidget);
     });
 
-    testWidgets('a needs-human reply recommends raising it, but nothing is shared until the patient does',
+    testWidgets('a reply that needs a doctor shows the feedback prompt; nothing is sent until the patient asks',
         (tester) async {
       await pumpScreen(tester, const ChatScreen(), overrides: [
         _chat([
-          _p('p1', 'Hi'),
-          _a('a1', 'Hi!', reason: 'greeting'),
-          _p('p2', 'I have chest pain'),
-          _a('a2', 'Please go to the nearest Emergency Room immediately.', needsHuman: true),
+          _p('p1', 'I have chest pain'),
+          _a('a1', 'Please go to the nearest Emergency Room immediately.', needsHuman: true),
         ]),
       ]);
-      expect(find.text('Was this helpful?'), findsNothing);
-      expect(find.text('Shared with the clinic team'), findsNothing);
+      expect(find.text('Was this helpful?'), findsOneWidget);
+      expect(find.text('No, talk to a doctor'), findsOneWidget);
       expect(find.textContaining('A doctor should review this'), findsOneWidget);
-      // Emphasised (filled) when recommended.
-      expect(find.ancestor(of: find.text('Raise with doctor'), matching: find.byType(FilledButton)), findsOneWidget);
+      expect(find.text('Shared with the clinic team'), findsNothing);
     });
 
-    testWidgets('no "Raise with doctor" before the assistant has replied', (tester) async {
+    testWidgets('there is no separate "Raise with doctor" button', (tester) async {
       await pumpScreen(tester, const ChatScreen(), overrides: [
-        _chat([_p('p1', 'Can I shower?')], sending: true),
-      ], settle: false);
-      expect(find.text('Raise with doctor'), findsNothing);
-    });
-
-    testWidgets('"Raise with doctor" is at the end of the chat after the first reply', (tester) async {
-      await pumpScreen(tester, const ChatScreen(), overrides: [
-        _chat([_p('p1', 'Can I shower?'), _a('a1', 'Keep the dressing dry.')]),
+        _chat([
+          _p('p1', 'Can I shower?'),
+          _a('a1', 'Keep the dressing dry.'),
+          _p('p2', 'My calf is red and warm'),
+          _a('a2', 'Please take a clear photo of both legs.', needsHuman: true),
+        ]),
       ]);
-      final button = find.ancestor(of: find.text('Raise with doctor'), matching: find.byType(OutlinedButton));
-      expect(button, findsOneWidget);
-      // Below the message list, above the composer.
-      expect(tester.getRect(button).top, greaterThanOrEqualTo(tester.getRect(find.byType(ListView)).bottom - 0.01));
-      expect(tester.getRect(button).bottom, lessThanOrEqualTo(tester.getRect(find.byType(TextField)).top + 0.01));
+      expect(find.text('Raise with doctor'), findsNothing);
+      expect(find.text('No, talk to a doctor'), findsOneWidget);
     });
 
-    testWidgets('raising asks for confirmation, then shows it was raised', (tester) async {
+    testWidgets('"No, talk to a doctor" asks for confirmation, then shows it was shared', (tester) async {
       await pumpScreen(tester, const ChatScreen(), overrides: [
         _chat([
           _p('p1', 'I have chest pain'),
@@ -327,23 +319,22 @@ void main() {
         ]),
       ]);
 
-      await tester.tap(find.text('Raise with doctor'));
+      await tester.tap(find.text('No, talk to a doctor'));
       await tester.pumpAndSettle();
-      expect(find.text('Raise with doctor?'), findsOneWidget);
+      expect(find.text('Talk to a doctor?'), findsOneWidget);
 
-      // Cancel sends nothing.
+      // Cancel sends nothing and leaves the prompt in place.
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-      expect(find.text('Raise with doctor'), findsOneWidget);
+      expect(find.text('No, talk to a doctor'), findsOneWidget);
 
-      await tester.tap(find.text('Raise with doctor'));
+      await tester.tap(find.text('No, talk to a doctor'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Raise'));
+      await tester.tap(find.text('Send to doctor'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Raise with doctor'), findsNothing);
+      expect(find.text('Was this helpful?'), findsNothing);
       expect(find.text('Shared with the clinic team'), findsOneWidget);
-      expect(find.text('Status'), findsOneWidget);
     });
 
     testWidgets('tapping "Yes, thanks" dismisses the prompt', (tester) async {
@@ -358,19 +349,25 @@ void main() {
 
   group('ads', () {
     const ads = [
-      Ad(id: 'ad1', title: 'Calcium + Vitamin D3 - 20% off this month', body: 'Ask at the Prime Ortho pharmacy counter.'),
+      Ad(
+          id: 'ad1',
+          title: 'Calcium + Vitamin D3 - 20% off this month',
+          body: 'Ask at the Prime Ortho pharmacy counter.'),
       Ad(id: 'ad2', title: 'Knee brace', linkUrl: 'https://example.com/brace'),
     ];
 
     for (final device in TestDevice.all) {
       testWidgets('patient dashboard shows the ads at the top (${device.name})', (tester) async {
-        await pumpScreen(tester, const PatientDashboardScreen(), device: device, overrides: [
-          patientSessionProvider.overrideWith((ref) => FixedPatientSessionController(
-                ref,
-                const PatientSession(status: PatientSessionStatus.active, sessionId: 's1', name: 'Anita'),
-              )),
-          activeAdsProvider.overrideWith((ref) async => ads),
-        ], settle: false);
+        await pumpScreen(tester, const PatientDashboardScreen(),
+            device: device,
+            overrides: [
+              patientSessionProvider.overrideWith((ref) => FixedPatientSessionController(
+                    ref,
+                    const PatientSession(status: PatientSessionStatus.active, sessionId: 's1', name: 'Anita'),
+                  )),
+              activeAdsProvider.overrideWith((ref) async => ads),
+            ],
+            settle: false);
         await tester.pump(const Duration(milliseconds: 500));
         final ad = find.text(ads.first.title);
         expect(ad, findsOneWidget);

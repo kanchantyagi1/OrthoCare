@@ -81,8 +81,14 @@ void main() {
     expect(feedbackTargetMessageId(convo), isNull);
   });
 
-  test('a reply already escalated to the clinic team does not offer "talk to a doctor" again', () {
-    final convo = [patient('Hi'), greeting(), patient('Chest pain'), answer('Go to the ER now.', needsHuman: true)];
+  test('a reply that needs a doctor always offers "talk to a doctor", even as the first reply', () {
+    final urgent = answer('Go to the ER now.', needsHuman: true);
+    expect(feedbackTargetMessageId([patient('Chest pain'), urgent]), urgent.id);
+    expect(feedbackTargetMessageId([patient('Hi'), greeting(), patient('Chest pain'), urgent]), urgent.id);
+  });
+
+  test('once a needs-doctor reply is answered, its prompt goes away', () {
+    final convo = [patient('Chest pain'), answer('Go to the ER now.', needsHuman: true, helpful: false)];
     expect(feedbackTargetMessageId(convo), isNull);
   });
 

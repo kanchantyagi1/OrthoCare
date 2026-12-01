@@ -29,9 +29,7 @@ class ChatMessage {
   /// Greetings and questions back to the patient are not answers, so they get no
   /// "Was this helpful? / talk to a doctor" prompt.
   bool get isFinalAnswer =>
-      sender == MessageSender.assistant &&
-      reason != 'greeting' &&
-      !(reason ?? '').startsWith('awaiting_patient_reply');
+      sender == MessageSender.assistant && reason != 'greeting' && !(reason ?? '').startsWith('awaiting_patient_reply');
 
   /// The backend persists messages as `role` ('patient' | 'assistant') and
   /// `message`; `sender`/`text` are accepted too so either shape parses.
@@ -40,8 +38,7 @@ class ChatMessage {
         sender: _senderFrom((json['role'] ?? json['sender']) as String?),
         text: (json['message'] ?? json['text']) as String? ?? '',
         createdAt: parseApiDateTimeOr(json['createdAt']),
-        needsHumanFollowUp:
-            (json['needsHuman'] ?? json['needsHumanFollowUp']) as bool? ?? false,
+        needsHumanFollowUp: (json['needsHuman'] ?? json['needsHumanFollowUp']) as bool? ?? false,
         escalationId: json['escalationId'] as String?,
         helpful: json['helpful'] as bool?,
         reason: json['reason'] as String?,
@@ -83,17 +80,22 @@ class ChatMessage {
 /// - Only on the latest message of the conversation, and only while it is the
 ///   latest: once the patient sends another message, the prompt moves on.
 /// - Only on a real answer - not a greeting or a question back to the patient.
-/// - Not on a reply the backend already escalated to the clinic team, where
-///   "talk to a doctor" would only file a duplicate request.
+/// - Always on a latest reply that needs a doctor (red/yellow flag, or a question
+///   the assistant could not answer), even the first one: nothing reaches a
+///   doctor until the patient asks, and "No, talk to a doctor" is how they ask.
 /// - Not once it has been answered.
 String? feedbackTargetMessageId(List<ChatMessage> messages) {
   if (messages.isEmpty) return null;
+  final last = messages.last;
+  if (last.sender == MessageSender.assistant && last.needsHumanFollowUp && last.helpful == null) {
+    return last.id;
+  }
   final assistantResponses = messages.where((m) => m.sender == MessageSender.assistant).length;
   if (assistantResponses < 2) return null;
 
   final latest = messages.last;
   if (latest.sender != MessageSender.assistant) return null;
-  if (!latest.isFinalAnswer || latest.needsHumanFollowUp || latest.helpful != null) return null;
+  if (!latest.isFinalAnswer || latest.helpful != null) return null;
   return latest.id;
 }
 
