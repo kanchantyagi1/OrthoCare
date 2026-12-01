@@ -36,7 +36,10 @@ const messages = [
 
 function fakeMessageRepo() {
   return {
-    findOne: jest.fn(async ({ where }: any) => messages.find((m) => m.id === where.id) || null),
+    findOne: jest.fn(
+      async ({ where }: any) =>
+        messages.find((m: any) => Object.entries(where).every(([k, v]) => m[k] === v)) || null,
+    ),
     find: jest.fn(async ({ where }: any) => messages.filter((m) => m.sessionId === where.sessionId)),
     save: jest.fn(async (m: any) => m),
     create: jest.fn((d: any) => d),
@@ -76,6 +79,20 @@ describe('account-less patient session scoping (chat)', () => {
     expect(history[0].id).toBe(SESSION_A);
     // patient-b's session must not leak into patient-a's history
     expect(history.map((h) => h.id)).not.toContain(SESSION_B);
+  });
+
+  it('leaves out sessions with no messages (a login without a chat)', async () => {
+    const EMPTY = '44444444-4444-4444-8444-444444444444';
+    const repo = fakeSessionRepo();
+    repo.find.mockResolvedValueOnce([
+      sessions[0],
+      { id: EMPTY, patientId: 'patient-a', createdAt: new Date('2026-01-03T10:00:00Z') },
+    ]);
+    const service = makeChatService(repo, fakeMessageRepo());
+
+    const history = await service.history('patient-a');
+
+    expect(history.map((h) => h.id)).toEqual([SESSION_A]);
   });
 
   it('returns only that session\'s messages', async () => {

@@ -68,15 +68,18 @@ export class ChatService {
       order: { createdAt: 'DESC' },
     });
 
-    return Promise.all(
+    const items = await Promise.all(
       sessions.map(async (session) => {
         const lastMessage = await this.messageRepo.findOne({
           where: { sessionId: session.id },
           order: { createdAt: 'DESC' },
         });
-        return toChatSessionListItem(session, lastMessage);
+        return lastMessage ? toChatSessionListItem(session, lastMessage) : null;
       }),
     );
+    // A session is created as soon as the patient enters their phone number, so
+    // one that never got a message is just a login, not a conversation.
+    return items.filter((item) => item !== null);
   }
 
   /**

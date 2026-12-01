@@ -13,7 +13,12 @@ final chatHistoryProvider = FutureProvider.autoDispose<List<ChatSession>>((ref) 
   if (sessionId == null) return [];
   final data = await api.get('/chat/history', query: {'sessionId': sessionId});
   final items = data['items'] as List<dynamic>? ?? (data['data'] as List<dynamic>? ?? []);
-  return items.map((e) => ChatSession.fromJson(e as Map<String, dynamic>)).toList();
+  // Entering a phone number creates a session; one with no messages is a login,
+  // not a conversation. (The server leaves these out too - this covers older servers.)
+  return items
+      .map((e) => ChatSession.fromJson(e as Map<String, dynamic>))
+      .where((s) => (s.lastMessagePreview ?? '').isNotEmpty)
+      .toList();
 });
 
 final patientEscalationsProvider = FutureProvider.autoDispose<List<Escalation>>((ref) async {
